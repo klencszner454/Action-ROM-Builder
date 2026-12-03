@@ -1,43 +1,60 @@
-name: Build LineageOS ROM
-
+name: Build LineageOS ROM (davinci)
 
 on:
   workflow_dispatch:
     inputs:
       SYNC_URL:
-        description: 'SYNC_URL'
+        description: 'LineageOS Manifest URL'
         required: true
         default: 'https://github.com/LineageOS/android.git'
       MANIFEST_BRANCH:
-        description: 'MANIFEST_BRANCH'
+        description: 'Manifest Branch (pl. lineage-23.2 vagy lineage-22.2)'
         required: true
-        default: 'lineage-21.0'
+        default: 'lineage-23.2'
       DEVICE_TREE_URL:
-        description: 'DEVICE_TREE_URL'
+        description: 'Device Tree URL'
         required: true
-        default: 'https://github.com/1ndev-ui/ROM_CG65_device_tree.git'
+        default: 'https://github.com/LineageOS/android_device_xiaomi_davinci.git'
       DEVICE_TREE_BRANCH:
-        description: 'DEVICE_TREE_BRANCH'
+        description: 'Device/Common/Kernel Tree Branch'
         required: true
-        default: 'lineage-21.0'
+        default: 'lineage-23.2'
       DEVICE_PATH:
-        description: 'DEVICE_PATH'
+        description: 'Device Tree Path'
         required: true
-        default: 'device/vortex/CG65'
+        default: 'device/xiaomi/davinci'
       COMMON_TREE_URL:
-        description: 'COMMON_TREE_URL (if no common tree, leave blank)'
+        description: 'Common Tree URL'
         required: false
+        default: 'https://github.com/LineageOS/android_device_xiaomi_sm6150-common.git'
       COMMON_PATH:
-        description: 'COMMON_PATH (if no common tree, leave blank)'
+        description: 'Common Tree Path'
         required: false
+        default: 'device/xiaomi/sm6150-common'
+      KERNEL_TREE_URL:
+        description: 'Kernel Source URL'
+        required: true
+        default: 'https://github.com/LineageOS/android_kernel_xiaomi_sm6150.git'
+      KERNEL_PATH:
+        description: 'Kernel Path'
+        required: true
+        default: 'kernel/xiaomi/sm6150'
+      VENDOR_TREE_URL:
+        description: 'Proprietary Vendor URL (TheMuppets)'
+        required: true
+        default: 'https://github.com/TheMuppets/proprietary_vendor_xiaomi_davinci.git'
+      VENDOR_COMMON_URL:
+        description: 'Proprietary Common Vendor URL (TheMuppets)'
+        required: true
+        default: 'https://github.com/TheMuppets/proprietary_vendor_xiaomi_sm6150-common.git'
       DEVICE_NAME:
-        description: 'DEVICE_NAME'
+        description: 'Device Codename'
         required: true
-        default: 'CG65'
+        default: 'davinci'
       MAKEFILE_NAME:
-        description: 'MAKEFILE_NAME'
+        description: 'Lunch Target'
         required: true
-        default: 'lineage_CG65'
+        default: 'lineage_davinci-userdebug'
 
 jobs:
   build-lineageos:
@@ -45,98 +62,99 @@ jobs:
     permissions:
       contents: write
     steps:
-    - name: Check if sender is repository owner
-      if: github.event.repository.owner.login == github.event.sender.login
-      run: |
-        echo "Sender is the repository owner"
-    - name: Not the repository owner
-      if: github.event.repository.owner.login != github.event.sender.login
-      run: |
-        echo "Sender is not the repository owner"
-        exit 1
+      - name: Check if sender is repository owner
+        if: github.event.repository.owner.login == github.event.sender.login
+        run: echo "Sender is the repository owner"
 
-    - name: Cleanup
-      uses: rokibhasansagar/slimhub_actions@main
+      - name: Not the repository owner
+        if: github.event.repository.owner.login != github.event.sender.login
+        run: |
+          echo "Sender is not the repository owner"
+          exit 1
 
-    - name: Initialize workspace
-      run: |
-        mkdir workspace
-        cd workspace
-        echo "workspace-folder=$(pwd)" >> $GITHUB_OUTPUT
-      id: pwd
+      - name: Cleanup runner disk space
+        uses: rokibhasansagar/slimhub_actions@main
 
-    - name: Prepare the build environment
-      run: |
-        sudo apt install git aria2 -y
-        export JAVA_HOME=$(readlink -f $(which java))
-        git clone https://gitlab.com/OrangeFox/misc/scripts
-        cd scripts
-        sudo bash setup/android_build_env.sh
-        sed -i 's/cd -/cd ../g' setup/install_android_sdk.sh
-        sudo bash setup/install_android_sdk.sh
-        mkdir ${{ steps.pwd.outputs.workspace-folder }}/ccache
-        export USE_CCACHE=1
-        export CCACHE_DIR=${{ steps.pwd.outputs.workspace-folder }}/ccache/
-        ccache -M 50G
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+      - name: Initialize workspace
+        id: pwd
+        run: |
+          mkdir -p workspace
+          cd workspace
+          echo "workspace-folder=$(pwd)" >> $GITHUB_OUTPUT
 
-    - name: Clone and sync Lineage sources
-      run: |
-        cd ${{ steps.pwd.outputs.workspace-folder }}
-        mkdir lineage
-        cd lineage
-        repo init -u ${{ github.event.inputs.SYNC_URL }} -b ${{ github.event.inputs.MANIFEST_BRANCH }} --git-lfs
-        repo sync
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+      - name: Prepare the build environment
+        working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git aria2 bc bison build-essential ccache curl flex g++-multilib gcc-multilib gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libncurses6 libncurses-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3-full
+          git clone https://github.com/akhilnarang/scripts.git
+          cd scripts
+          sudo bash setup/android_build_env.sh
+          mkdir -p ${{ steps.pwd.outputs.workspace-folder }}/ccache
+          export USE_CCACHE=1
+          export CCACHE_DIR=${{ steps.pwd.outputs.workspace-folder }}/ccache
+          ccache -M 30G
 
-    - name: Clone device tree
-      run: |
-        cd ${{ steps.pwd.outputs.workspace-folder }}/lineage/
-        git clone ${{ github.event.inputs.DEVICE_TREE_URL }} -b ${{ github.event.inputs.DEVICE_TREE_BRANCH }} ./${{ github.event.inputs.DEVICE_PATH }}
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+      - name: Clone and sync Lineage sources
+        working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+        run: |
+          mkdir -p lineage
+          cd lineage
+          repo init -u ${{ github.event.inputs.SYNC_URL }} -b ${{ github.event.inputs.MANIFEST_BRANCH }} --depth=1 --git-lfs
+          repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
 
-    - name: Clone common tree
-      if: |
-        github.event.inputs.COMMON_TREE_URL != null
-        && github.event.inputs.COMMON_PATH != null
-      run: |
-        cd ${{ steps.pwd.outputs.workspace-folder }}/lineage/
-        git clone ${{ github.event.inputs.COMMON_TREE_URL }} -b ${{ github.event.inputs.DEVICE_TREE_BRANCH }} ./${{ github.event.inputs.COMMON_PATH }}
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+      - name: Clone device, common, kernel and vendor trees
+        working-directory: ${{ steps.pwd.outputs.workspace-folder }}/lineage
+        run: |
+          git clone --depth=1 ${{ github.event.inputs.DEVICE_TREE_URL }} -b ${{ github.event.inputs.DEVICE_TREE_BRANCH }} ./${{ github.event.inputs.DEVICE_PATH }}
+          
+          if [ -n "${{ github.event.inputs.COMMON_TREE_URL }}" ] && [ -n "${{ github.event.inputs.COMMON_PATH }}" ]; then
+            git clone --depth=1 ${{ github.event.inputs.COMMON_TREE_URL }} -b ${{ github.event.inputs.DEVICE_TREE_BRANCH }} ./${{ github.event.inputs.COMMON_PATH }}
+          fi
 
-    - name: Set Swap Space
-      uses: pierotofy/set-swap-space@master
-      with:
-        swap-size-gb: 12
+          git clone --depth=1 ${{ github.event.inputs.KERNEL_TREE_URL }} -b ${{ github.event.inputs.DEVICE_TREE_BRANCH }} ./${{ github.event.inputs.KERNEL_PATH }}
+          git clone --depth=1 ${{ github.event.inputs.VENDOR_TREE_URL }} -b ${{ github.event.inputs.DEVICE_TREE_BRANCH }} ./vendor/xiaomi/davinci
+          git clone --depth=1 ${{ github.event.inputs.VENDOR_COMMON_URL }} -b ${{ github.event.inputs.DEVICE_TREE_BRANCH }} ./vendor/xiaomi/sm6150-common
 
-    - name: Build Lineage ROM
-      run: |
-        cd ${{ steps.pwd.outputs.workspace-folder }}/lineage/
-        . build/envsetup.sh
-        export USE_CCACHE=1
-        export CCACHE_DIR=ccache/
-        ccache -M 50G
-        lunch ${{ github.event.inputs.MAKEFILE_NAME }}
-        m otapackage
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
-      continue-on-error: true
+      - name: Clone hardware/xiaomi dependencies
+        working-directory: ${{ steps.pwd.outputs.workspace-folder }}/lineage
+        run: |
+          if [ ! -d "hardware/xiaomi" ]; then
+            git clone --depth=1 https://github.com/LineageOS/android_hardware_xiaomi.git -b ${{ github.event.inputs.DEVICE_TREE_BRANCH }} ./hardware/xiaomi
+          fi
 
-    - name: Check the output directory before uploading
-      run: |
-        ls -al ${{ steps.pwd.outputs.workspace-folder }}/lineage/out/target/product/
-        echo
-        ls -al ${{ steps.pwd.outputs.workspace-folder }}/lineage/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/
+      - name: Set Swap Space
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 14
 
-    - name: Upload to Release
-      uses: softprops/action-gh-release@v1
-      with:
-        files: |
-          ${{ steps.pwd.outputs.workspace-folder }}/lineage/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/*.zip
-        name: ${{ github.event.inputs.DEVICE_NAME }}-${{ github.run_id }}
-        tag_name: ${{ github.run_id }}
-        body: |
-          Manifest: ${{ github.event.inputs.MANIFEST_BRANCH }}
-          Device: ${{ github.event.inputs.DEVICE_NAME }}
-          Target: ${{ github.event.inputs.BUILD_TARGET }}
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build Lineage ROM
+        working-directory: ${{ steps.pwd.outputs.workspace-folder }}/lineage
+        run: |
+          export USE_CCACHE=1
+          export CCACHE_DIR=${{ steps.pwd.outputs.workspace-folder }}/ccache
+          ccache -M 30G
+          . build/envsetup.sh
+          lunch ${{ github.event.inputs.MAKEFILE_NAME }}
+          m otapackage -j$(nproc --all)
+
+      - name: Check output directory
+        run: |
+          ls -al ${{ steps.pwd.outputs.workspace-folder }}/lineage/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/
+
+      - name: Upload to Release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ steps.pwd.outputs.workspace-folder }}/lineage/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/lineage-*.zip
+            ${{ steps.pwd.outputs.workspace-folder }}/lineage/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/recovery.img
+            ${{ steps.pwd.outputs.workspace-folder }}/lineage/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/boot.img
+          name: LineageOS-${{ github.event.inputs.DEVICE_NAME }}-${{ github.run_id }}
+          tag_name: build-${{ github.run_id }}
+          body: |
+            Manifest: ${{ github.event.inputs.MANIFEST_BRANCH }}
+            Device: ${{ github.event.inputs.DEVICE_NAME }}
+            Target: ${{ github.event.inputs.MAKEFILE_NAME }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
